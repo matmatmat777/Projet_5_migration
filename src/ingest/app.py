@@ -27,6 +27,7 @@ Le résultat est donc un JSON et une base Mongo avec une structure :
 import os          # pour lire les variables d’environnement (ex: MONGO_URI)
 import json        # pour exporter les données en JSON
 import time        # pour les pauses lors de la connexion Mongo
+import re          # pour les expressions régulières (nettoyage des noms)
 from pathlib import Path   # pour manipuler les chemins de fichiers facilement
 from typing import List, Dict, Any   # pour mieux typer les fonctions (lisibilité)
 
@@ -104,19 +105,35 @@ def _clean_str(x: str) -> str:
     s = s.replace(" ,", ",").replace(", ,", ",").strip()
     return s
 
+_APOS_PAT = re.compile(r"^([A-Za-z])'([A-Za-z].*)$")  # ex: o'neil, d'artagnan
+
 def normalize_name(raw: str) -> str:
-    """Met les noms en 'Title Case' (Ashley Garcia, pas ASHLEY GARCIA)"""
     s = _clean_str(raw)
     if not s:
         return ""
-    parts = [p for p in s.replace(",", " ").split(" ") if p]
-    parts = [p.lower().capitalize() if len(p) > 1 else p.upper() for p in parts]
-    # Correction spéciale pour les noms commençant par "Mc"
+    tokens = [t for t in s.replace(",", " ").split(" ") if t]
+
     fixed = []
-    for p in parts:
-        if p.startswith("Mc") and len(p) > 2:
-            p = "Mc" + p[2:].capitalize()
-        fixed.append(p)
+    for tok in tokens:
+        p = tok.strip()
+
+        # tout en minuscules pour raisonner, on remontera les majuscules après
+        pl = p.lower()
+
+        # cas McXxxx
+        if pl.startswith("mc") and len(pl) > 2:
+            fixed.append("Mc" + pl[2:].capitalize())
+            continue
+
+        # cas lettres + apostrophe (o'neil -> O'Neil ; d'artagnan -> D'Artagnan)
+        m = _APOS_PAT.match(pl)
+        if m:
+            fixed.append(m.group(1).upper() + "'" + m.group(2).capitalize())
+            continue
+
+        # par défaut Title Case simple
+        fixed.append(pl.capitalize())
+
     return " ".join(fixed)
 
 def normalize_gender(raw: str) -> str:
