@@ -104,20 +104,44 @@ def _clean_str(x: str) -> str:
     s = s.replace(" ,", ",").replace(", ,", ",").strip()
     return s
 
-def normalize_name(raw: str) -> str:
-    """Met les noms en 'Title Case' (Ashley Garcia, pas ASHLEY GARCIA)"""
-    s = _clean_str(raw)
+def normalize_name(value: str) -> str:
+    if value is None:
+        return ""
+
+    # Trim + normaliser espaces internes, retirer virgules parasites
+    s = str(value).strip().replace(",", " ")
+    s = " ".join(s.split())
     if not s:
         return ""
-    parts = [p for p in s.replace(",", " ").split(" ") if p]
-    parts = [p.lower().capitalize() if len(p) > 1 else p.upper() for p in parts]
-    # Correction spéciale pour les noms commençant par "Mc"
-    fixed = []
-    for p in parts:
-        if p.startswith("Mc") and len(p) > 2:
-            p = "Mc" + p[2:].capitalize()
-        fixed.append(p)
-    return " ".join(fixed)
+
+    s = s.lower()
+
+    # Capitaliser 1re lettre et celles après espace, apostrophe, tiret
+    out = []
+    cap_next = True
+    for ch in s:
+        if cap_next and ch.isalpha():
+            out.append(ch.upper())
+            cap_next = False
+        else:
+            out.append(ch)
+        if ch in (" ", "'", "-"):
+            cap_next = True
+    s = "".join(out)
+
+    # Corrections spécifiques par token
+    def fix_token(tok: str) -> str:
+        t = tok
+        # Mc + majuscule après "Mc"
+        if t.lower().startswith("mc") and len(t) > 2:
+            t = "Mc" + t[2].upper() + t[3:]
+        # O' + majuscule après l'apostrophe
+        if t.lower().startswith("o'") and len(t) > 2:
+            t = "O'" + t[2].upper() + t[3:]
+        return t
+
+    tokens = [fix_token(t) for t in s.split(" ")]
+    return " ".join(tokens)
 
 def normalize_gender(raw: str) -> str:
     """Uniformise les genres ('Male' ou 'Female')."""
