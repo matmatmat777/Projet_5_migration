@@ -24,15 +24,15 @@ Le résultat est donc un JSON et une base Mongo avec une structure :
 # 🧩 IMPORTS : bibliothèques nécessaires
 # =======================================================================
 
-import os          # pour lire les variables d’environnement (ex: MONGO_URI)
-import json        # pour exporter les données en JSON
-import time        # pour les pauses lors de la connexion Mongo
-from pathlib import Path   # pour manipuler les chemins de fichiers facilement
-from typing import List, Dict, Any   # pour mieux typer les fonctions (lisibilité)
+import os
+import json
+import time
+from pathlib import Path
+from typing import List, Dict, Any
 
-import pandas as pd   # bibliothèque de manipulation de données tabulaires (CSV)
-from pymongo import MongoClient, UpdateOne   # client MongoDB et opérations bulk
-from pymongo.errors import ServerSelectionTimeoutError, BulkWriteError   # erreurs Mongo
+import pandas as pd
+from pymongo import MongoClient, UpdateOne
+from pymongo.errors import ServerSelectionTimeoutError, BulkWriteError
 
 
 # =======================================================================
@@ -44,11 +44,11 @@ def load_config():
     Lis les variables d’environnement (ou met des valeurs par défaut)
     Ces variables sont définies dans docker-compose.yml.
     """
-    CSV_PATH = os.getenv("CSV_PATH", "/data/input/patients.csv")  # chemin du CSV
-    REPORTS_DIR = Path(os.getenv("REPORTS_DIR", "/data/reports/migration"))  # dossier où écrire le JSON
+    CSV_PATH = os.getenv("CSV_PATH", "/data/input/patients.csv")
+    REPORTS_DIR = Path(os.getenv("REPORTS_DIR", "/data/reports/migration"))
     MONGO_URI = os.getenv("MONGO_URI", "mongodb://root:example@mongo:27017/?authSource=admin")
     DB_NAME = os.getenv("MONGO_DB") or os.getenv("MONGO_INITDB_DATABASE", "meddb")
-    ENABLE_MONGO_INSERT = os.getenv("ENABLE_MONGO_INSERT", "1") == "1"  # activer l’insertion Mongo ?
+    ENABLE_MONGO_INSERT = os.getenv("ENABLE_MONGO_INSERT", "1") == "1"
     return CSV_PATH, REPORTS_DIR, MONGO_URI, DB_NAME, ENABLE_MONGO_INSERT
 
 
@@ -64,7 +64,7 @@ def wait_for_mongo(client: MongoClient, retries: int = 30, delay: int = 2) -> No
     """
     for _ in range(retries):
         try:
-            client.admin.command("ping")  # si Mongo répond, c’est prêt
+            client.admin.command("ping")
             print("✅ MongoDB connecté")
             return
         except ServerSelectionTimeoutError:
@@ -83,6 +83,7 @@ def read_data(path: str) -> pd.DataFrame:
     if path.lower().endswith(".json"):
         return pd.read_json(path)
     return pd.read_csv(path, low_memory=False)
+
 
 def summarize(df: pd.DataFrame) -> None:
     """Affiche des infos utiles sur le jeu de données."""
@@ -103,6 +104,7 @@ def _clean_str(x: str) -> str:
     s = " ".join(str(x).strip().replace("\t", " ").split())
     s = s.replace(" ,", ",").replace(", ,", ",").strip()
     return s
+
 
 def normalize_name(value: str) -> str:
     if value is None:
@@ -132,16 +134,15 @@ def normalize_name(value: str) -> str:
     # Corrections spécifiques par token
     def fix_token(tok: str) -> str:
         t = tok
-        # Mc + majuscule après "Mc"
         if t.lower().startswith("mc") and len(t) > 2:
             t = "Mc" + t[2].upper() + t[3:]
-        # O' + majuscule après l'apostrophe
         if t.lower().startswith("o'") and len(t) > 2:
             t = "O'" + t[2].upper() + t[3:]
         return t
 
     tokens = [fix_token(t) for t in s.split(" ")]
     return " ".join(tokens)
+
 
 def normalize_gender(raw: str) -> str:
     """Uniformise les genres ('Male' ou 'Female')."""
@@ -152,10 +153,11 @@ def normalize_gender(raw: str) -> str:
         return "Female"
     return s.capitalize() if s else ""
 
+
 def normalize_blood(raw: str) -> str:
     """Met les groupes sanguins en forme (A+, B-, O-, etc.)"""
     s = _clean_str(raw).upper().replace(" ", "")
-    valid = {"A","A+","A-","B","B+","B-","O","O+","O-","AB","AB+","AB-"}
+    valid = {"A", "A+", "A-", "B", "B+", "B-", "O", "O+", "O-", "AB", "AB+", "AB-"}
     return s if s in valid else s
 
 
@@ -169,6 +171,7 @@ def clean(df: pd.DataFrame) -> pd.DataFrame:
     """Supprime les doublons stricts (lignes identiques)."""
     return df.drop_duplicates()
 
+
 def group_patients(df: pd.DataFrame) -> pd.DataFrame:
     """
     Regroupe les lignes par patient (après normalisation des champs clés).
@@ -180,11 +183,11 @@ def group_patients(df: pd.DataFrame) -> pd.DataFrame:
     df["Blood_norm"]  = df["Blood Type"].apply(normalize_blood)
 
     # On garde toutes les colonnes sauf celles utilisées pour le groupement
-    admission_cols = [c for c in df.columns if c not in ["Name","Age","Gender","Blood Type"] + GROUP_COLS_NORM]
+    admission_cols = [c for c in df.columns if c not in ["Name", "Age", "Gender", "Blood Type"] + GROUP_COLS_NORM]
 
     grouped = (
         df.groupby(GROUP_COLS_NORM, dropna=False)[admission_cols]
-          .apply(lambda x: x.to_dict(orient="records"))  # liste de dicts = admissions
+          .apply(lambda x: x.to_dict(orient="records"))
           .reset_index(name="Admissions")
     )
 
@@ -193,7 +196,7 @@ def group_patients(df: pd.DataFrame) -> pd.DataFrame:
     grouped["Gender"] = grouped["Gender_norm"]
     grouped["Blood Type"] = grouped["Blood_norm"]
 
-    return grouped[["Name","Age","Gender","Blood Type","Admissions"]]
+    return grouped[["Name", "Age", "Gender", "Blood Type", "Admissions"]]
 
 
 def make_docs(grouped: pd.DataFrame) -> List[Dict[str, Any]]:
@@ -206,7 +209,7 @@ def make_docs(grouped: pd.DataFrame) -> List[Dict[str, Any]]:
     for _, row in grouped.iterrows():
         admissions = list(row["Admissions"])
 
-        # On crée une "signature" pour repérer les doublons exacts d’admission
+        # Déduplication stricte
         seen = set()
         unique_adm = []
         for a in admissions:
@@ -216,9 +219,9 @@ def make_docs(grouped: pd.DataFrame) -> List[Dict[str, Any]]:
             seen.add(sig)
             unique_adm.append(a)
 
-        # Tri chronologique des admissions
+        # Tri chronologique
         def _adm_key(a):
-            return str(a.get("Date of Admission","")) or ""
+            return str(a.get("Date of Admission", "")) or ""
 
         unique_adm.sort(key=_adm_key)
 
@@ -239,15 +242,13 @@ def make_docs(grouped: pd.DataFrame) -> List[Dict[str, Any]]:
 
 def debug_multi_admissions_from_csv(df: pd.DataFrame, reports_dir: Path) -> None:
     """
-    Vérifie s’il existe des patients qui apparaissent plusieurs fois dans le CSV
-    (donc plusieurs admissions).
+    Vérifie s’il existe des patients qui apparaissent plusieurs fois dans le CSV.
     """
     tmp = df.copy()
     tmp["Name_norm"]   = tmp["Name"].apply(normalize_name)
     tmp["Gender_norm"] = tmp["Gender"].apply(normalize_gender)
     tmp["Blood_norm"]  = tmp["Blood Type"].apply(normalize_blood)
 
-    # Compte combien de fois chaque patient normalisé apparaît
     grp_cols = ["Name_norm", "Age", "Gender_norm", "Blood_norm"]
     counts = tmp.groupby(grp_cols, dropna=False).size().reset_index(name="rows")
 
@@ -302,12 +303,60 @@ def upsert_mongo(docs: List[Dict[str, Any]], client: MongoClient, db_name: str, 
         print("❌ Erreur BulkWrite:", json.dumps(e.details, indent=2))
 
 
+def ensure_json_validator(client: MongoClient, db_name: str, coll_name: str = "patients") -> None:
+    """
+    S'assure que la collection existe et applique/actualise le validateur JSON ($jsonSchema).
+    L'action est en 'warn' pour ne pas bloquer les migrations existantes pendant la démo.
+    """
+    db = client[db_name]
+
+    # Créer la collection si elle n'existe pas (collMod exige une collection existante)
+    if coll_name not in db.list_collection_names():
+        db.create_collection(coll_name)
+
+    validator = {
+        "$jsonSchema": {
+            "bsonType": "object",
+            "required": ["Name", "Age", "Gender", "Admissions"],
+            "properties": {
+                "Name": {"bsonType": "string"},
+                "Age": {"bsonType": ["int", "long", "double"], "minimum": 0},
+                "Gender": {"enum": ["Female", "Male", "Other"]},
+                "Admissions": {
+                    "bsonType": "array",
+                    "items": {
+                        "bsonType": "object",
+                        "required": ["Hospital", "Date of Admission"],
+                        "properties": {
+                            "Hospital": {"bsonType": "string"},
+                            "Date of Admission": {"bsonType": "string"}
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    db.command({
+        "collMod": coll_name,
+        "validator": validator,
+        "validationAction": "warn",
+        "validationLevel": "moderate"
+    })
+    print("✅ Validateur JSON appliqué sur la collection:", coll_name)
+
+
 # =======================================================================
 # 🚀 MAIN : enchaînement complet
 # =======================================================================
 
 def main():
-    # 1️⃣ Charger la config
+    # 1️⃣ Charger la config (annotations pour Pylance)
+    CSV_PATH: str
+    REPORTS_DIR: Path
+    MONGO_URI: str
+    DB_NAME: str
+    ENABLE_MONGO_INSERT: bool
     CSV_PATH, REPORTS_DIR, MONGO_URI, DB_NAME, ENABLE_MONGO_INSERT = load_config()
 
     # 2️⃣ Lire le CSV et résumer
@@ -332,12 +381,19 @@ def main():
     export_patients_json(docs, REPORTS_DIR)
 
     # 7️⃣ Envoi vers MongoDB (optionnel)
+    client = get_client(MONGO_URI)
+    wait_for_mongo(client)
+    
     if ENABLE_MONGO_INSERT:
-        client = get_client(MONGO_URI)
-        wait_for_mongo(client)
+
+        # Appliquer/mettre à jour le validateur AVANT l'upsert
+        ensure_json_validator(client, DB_NAME, "patients")
+
+        # Insérer/mettre à jour
         upsert_mongo(docs, client, DB_NAME, "patients")
     else:
         print("ℹ️ Insertion Mongo désactivée.")
+
 
 # Point d’entrée du script
 if __name__ == "__main__":
